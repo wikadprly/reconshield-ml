@@ -3,6 +3,7 @@
 import datetime as dt
 
 from pipeline.responder import (
+    RouterOsBinaryClient,
     TarpitResponder,
     evaluate_tarpit_guard,
     is_protected_ip,
@@ -57,6 +58,12 @@ def test_cidr_and_single_address_matching():
     assert is_protected_ip("10.10.30.2", networks) is True
     assert is_protected_ip("192.168.1.44", networks) is True
     assert is_protected_ip("10.10.30.5", networks) is False
+
+
+def test_binary_client_accepts_url_or_bare_host():
+    assert RouterOsBinaryClient("https://10.10.30.1", "u", "p").host == "10.10.30.1"
+    assert RouterOsBinaryClient("10.10.30.1", "u", "p").host == "10.10.30.1"
+    assert RouterOsBinaryClient("http://10.10.30.1:80/rest", "u", "p").host == "10.10.30.1"
 
 
 def test_comment_matches_web_contract_and_is_bounded():

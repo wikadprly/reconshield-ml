@@ -211,6 +211,104 @@ class RouterOsClient:
         return True
 
 
+class RouterOsBinaryClient:
+    """RouterOS binary API transport for the lab's RouterOS 6.48.6 device."""
+
+    def __init__(
+        self,
+        base_url: str,
+        username: str,
+        password: str,
+        *,
+        port: int = 8728,
+        timeout: float = 5.0,
+    ):
+        self.host = self._parse_host(base_url)
+        self.username = username
+        self.password = password
+        self.port = port
+        self.timeout = timeout
+
+    @staticmethod
+    def _parse_host(value: str) -> str:
+        raw = value.strip()
+        if "://" in raw:
+            host = urllib.parse.urlsplit(raw).hostname
+            if host:
+                return host
+        return raw.split("/", 1)[0].split(":", 1)[0]
+
+    def _connect(self):
+        try:
+            import librouteros
+        except ImportError as exc:
+            raise RuntimeError(
+                "librouteros belum terpasang; jalankan pip install -r requirements.txt"
+            ) from exc
+        return librouteros.connect(
+            host=self.host,
+            username=self.username,
+            password=self.password,
+            port=self.port,
+            timeout=self.timeout,
+        )
+
+    def list_entries(self, address_list: str) -> list[dict]:
+        from librouteros.query import Key
+
+        api = self._connect()
+        try:
+            path = api.path("ip", "firewall", "address-list")
+            rows = path.select(
+                Key("address"),
+                Key("list"),
+                Key(".id"),
+                Key("timeout"),
+                Key("comment"),
+            ).where(Key("list") == address_list)
+            return [dict(row) for row in rows]
+        finally:
+            api.close()
+
+    def find_entry(self, address_list: str, ip: str) -> dict | None:
+        for entry in self.list_entries(address_list):
+            if entry.get("address") == ip:
+                return entry
+        return None
+
+    def add_entry(
+        self,
+        address_list: str,
+        ip: str,
+        *,
+        timeout_minutes: int,
+        comment: str,
+    ) -> None:
+        api = self._connect()
+        try:
+            api.path("ip", "firewall", "address-list").add(
+                list=address_list,
+                address=ip,
+                timeout=f"{max(1, timeout_minutes)}m",
+                comment=comment[:255],
+            )
+        finally:
+            api.close()
+
+    def remove_entry(self, address_list: str, ip: str) -> bool:
+        entry = self.find_entry(address_list, ip)
+        row_id = entry.get(".id") if entry else None
+        if not row_id:
+            return False
+
+        api = self._connect()
+        try:
+            api.path("ip", "firewall", "address-list").remove(str(row_id))
+            return True
+        finally:
+            api.close()
+
+
 class TarpitResponder:
     ERROR_LOG_INTERVAL = 30.0
 
@@ -238,12 +336,20 @@ class TarpitResponder:
         )
         self.router = router
         if self.router is None and config.MIKROTIK_API_URL:
-            self.router = RouterOsClient(
-                config.MIKROTIK_API_URL,
-                config.MIKROTIK_USERNAME,
-                config.MIKROTIK_PASSWORD,
-                verify_tls=config.MIKROTIK_VERIFY_TLS,
-            )
+            if config.MIKROTIK_API_TRANSPORT == "rest":
+                self.router = RouterOsClient(
+                    config.MIKROTIK_API_URL,
+                    config.MIKROTIK_USERNAME,
+                    config.MIKROTIK_PASSWORD,
+                    verify_tls=config.MIKROTIK_VERIFY_TLS,
+                )
+            else:
+                self.router = RouterOsBinaryClient(
+                    config.MIKROTIK_API_URL,
+                    config.MIKROTIK_USERNAME,
+                    config.MIKROTIK_PASSWORD,
+                    port=config.MIKROTIK_API_PORT,
+                )
         self._connect = connect or config.connect_database
         self.conn = None
         self._writes: deque[float] = deque()

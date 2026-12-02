@@ -53,6 +53,10 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 ROUTER_WRITES_ENABLED = os.getenv("RECONSHIELD_ENABLE_ROUTER_WRITES", "false").lower() == "true"
 
 MIKROTIK_API_URL = os.getenv("MIKROTIK_API_URL", "").strip()
+#: RouterOS 6.48.6 has no HTTP REST API; the binary API lives on port 8728.
+#: Set ``MIKROTIK_API_TRANSPORT=rest`` only for a RouterOS v7 deployment.
+MIKROTIK_API_TRANSPORT = os.getenv("MIKROTIK_API_TRANSPORT", "binary").strip().lower()
+MIKROTIK_API_PORT = max(1, min(int(os.getenv("MIKROTIK_API_PORT", "8728")), 65535))
 MIKROTIK_USERNAME = os.getenv("MIKROTIK_USERNAME", "")
 MIKROTIK_PASSWORD = os.getenv("MIKROTIK_PASSWORD", "")
 MIKROTIK_VERIFY_TLS = os.getenv("MIKROTIK_VERIFY_TLS", "false").lower() == "true"

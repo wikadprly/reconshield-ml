@@ -12,3 +12,6 @@ joblib>=1.4
 
 # Database sync (same MariaDB/MySQL database used by reconshield-web)
 PyMySQL>=1.1
+
+# RouterOS binary API (port 8728) - RouterOS 6.48.6 has no HTTP REST API
+librouteros>=4.2

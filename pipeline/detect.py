@@ -13,7 +13,8 @@ mitigation policy snapshot, so the dashboard can justify each classification.
 Mitigation (A2) is delegated to `pipeline.responder`: after a Reconnaissance
 detection is stored, the responder reads the same policy row as the web app,
 applies the shared guard, and (only when enabled) writes the RouterOS
-address-list entry over REST. In Manual mode it creates an approval instead.
+address-list entry over the binary API (port 8728). In Manual mode it creates
+an approval instead.
 Set RECONSHIELD_ENABLE_ROUTER_WRITES=true to allow automatic writes.
 
 Run from the repository root of reconshield-ml:

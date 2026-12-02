@@ -172,7 +172,8 @@ python -m pipeline.simulate_netflow       # uji lokal tanpa lab (kirim paket v5 
   `reconshield-web/.env`; koneksi MariaDB/MySQL dibuka oleh `config.connect_database`.
 - Insiden reconnaissance ditulis dengan `action=Pending` / `status=Review`. Eksekutor
   otomatis **A2** lalu berjalan di `pipeline/responder.py`: guard → klaim DB `Pending`
-  → tulis RouterOS REST → verifikasi → aktif. Web tetap pemilik aksi manual/approval.
+  → tulis RouterOS binary API port 8728 → verifikasi → aktif. Web tetap pemilik
+  aksi manual/approval. `MIKROTIK_API_TRANSPORT=rest` hanya untuk RouterOS v7.
   Tulis router hanya aktif bila `RECONSHIELD_ENABLE_ROUTER_WRITES="true"`; tanpa itu
   hasilnya `skipped` yang jujur, bukan klaim sukses. `RECONSHIELD_PROTECTED_NETWORKS`
   mencegah admin/server ikut ditarpit.
