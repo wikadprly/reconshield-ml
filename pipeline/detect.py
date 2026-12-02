@@ -10,9 +10,11 @@ Every detection is written together with an `evidence` row (audit finding B1)
 holding the exact 16-feature vector, the model name/version and the active
 mitigation policy snapshot, so the dashboard can justify each classification.
 
-Mitigation (A4, RouterOS REST call) is intentionally NOT done here — it is
-gated on decision A20 (docs/keputusan-a20-tarpit.md). Detections are written
-with action="Pending" / status="Review" until that write path is approved.
+Mitigation (A2) is delegated to `pipeline.responder`: after a Reconnaissance
+detection is stored, the responder reads the same policy row as the web app,
+applies the shared guard, and (only when enabled) writes the RouterOS
+address-list entry over REST. In Manual mode it creates an approval instead.
+Set RECONSHIELD_ENABLE_ROUTER_WRITES=true to allow automatic writes.
 
 Run from the repository root of reconshield-ml:
 
@@ -42,6 +44,7 @@ import pandas as pd
 import pymysql
 
 import config
+from pipeline import responder as mitigation
 from preprocess import features as F
 
 # NetFlow v5 wire format (identical to dataset/ta-recon/netflow_v5_collector.py).
@@ -415,25 +418,45 @@ def main() -> int:
     except pymysql.err.Error as exc:
         print(f"[detect] cannot reach MariaDB/MySQL: {exc}", file=sys.stderr)
         return 1
+
+    mitigation_engine = mitigation.TarpitResponder(
+        config.DATABASE_URL or "",
+        dry_run=args.dry_run,
+    )
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((args.bind, args.port))
+    sock.settimeout(1.0)
 
     mode = "DRY-RUN (no DB writes)" if args.dry_run else "DB writes ON"
     print(f"[detect] NetFlow v5 on udp/{args.port} ({args.bind}) | model={artefact} | {mode}")
     print(f"[detect] evidence rows stamped model={model_name} {model_version}")
     print(f"[detect] dedup window={args.dedup_seconds}s | min-confidence={args.min_confidence}"
           + ("" if args.keep_noise_ports else f" | skipping noise ports {sorted(NOISE_PORTS)}"))
+    if args.dry_run:
+        print("[detect] mitigation: disabled (dry-run)")
+    elif mitigation_engine.writes_enabled and mitigation_engine.router:
+        print(f"[detect] mitigation: automatic RouterOS REST enabled "
+              f"(max {mitigation_engine.max_writes_per_minute} writes/min)")
+    else:
+        print("[detect] mitigation: automatic writes disabled; Manual mode may create approvals")
 
     # Both used to grow without bound on a long-running pipeline (T5).
     latencies: deque[float] = deque(maxlen=LATENCY_WINDOW)
     last_seen: dict[str, float] = {}
     next_prune = time.monotonic() + DEDUP_PRUNE_INTERVAL
+    next_reconcile = time.monotonic() + config.TARPIT_RECONCILE_SECONDS
     counts = {"flows": 0, "skipped_noise": 0, "skipped_foreign": 0,
               "normal": 0, "detections": 0, "insert_failed": 0, "db_errors": 0}
 
     try:
         while True:
-            data, addr = sock.recvfrom(65535)
+            if time.monotonic() >= next_reconcile:
+                mitigation_engine.tick()
+                next_reconcile = time.monotonic() + config.TARPIT_RECONCILE_SECONDS
+            try:
+                data, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                continue
             if allowed and addr[0] not in allowed:
                 counts["skipped_foreign"] += 1
                 if counts["skipped_foreign"] <= 3:
@@ -477,19 +500,33 @@ def main() -> int:
                     continue
                 last_seen[flow["src"]] = now
 
-                counted, target = record_outcome(store.insert(flow, label, confidence), args.dry_run)
+                detection_id = store.insert(flow, label, confidence)
+                counted, target = record_outcome(detection_id, args.dry_run)
                 counts["detections" if counted else "insert_failed"] += 1
+                action = ""
+                if counted and detection_id and label == F.LABEL_RECON:
+                    outcome = mitigation_engine.respond(
+                        detection_id=detection_id,
+                        source_ip=flow["src"],
+                        classification=label,
+                        confidence=round(confidence * 100, 1),
+                    )
+                    key = f"mitigation_{outcome}"
+                    counts[key] = counts.get(key, 0) + 1
+                    if outcome not in ("skipped", "synced"):
+                        action = f" mitigation={outcome}"
                 stamp = dt.datetime.now().strftime("%H:%M:%S")
                 print(f"[detect] {stamp} {label} {confidence * 100:5.1f}% "
                       f"{flow['src']}:{flow['sport']} -> {flow['dst']}:{flow['dport']} "
                       f"prot={flow['prot']} pkts={flow['packets']} bytes={flow['bytes']} "
-                      f"dur={flow['duration_ms']}ms -> {target}")
+                      f"dur={flow['duration_ms']}ms -> {target}{action}")
     except KeyboardInterrupt:
         pass
     finally:
         sock.close()
         store.close()
-        counts["db_errors"] = store.errors
+        mitigation_engine.close()
+        counts["db_errors"] = store.errors + mitigation_engine.errors
         if latencies:
             ordered = sorted(latencies)
             p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]

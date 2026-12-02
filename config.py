@@ -48,6 +48,35 @@ TEST_SIZE = float(os.getenv("RF_TEST_SIZE", "0.2"))
 #: Same variable name as reconshield-web so one .env can describe the stack.
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+# --- RouterOS executor (A2) -------------------------------------------------
+#: Automatic mitigation is opt-in, exactly like the web write path.
+ROUTER_WRITES_ENABLED = os.getenv("RECONSHIELD_ENABLE_ROUTER_WRITES", "false").lower() == "true"
+
+MIKROTIK_API_URL = os.getenv("MIKROTIK_API_URL", "").strip()
+MIKROTIK_USERNAME = os.getenv("MIKROTIK_USERNAME", "")
+MIKROTIK_PASSWORD = os.getenv("MIKROTIK_PASSWORD", "")
+MIKROTIK_VERIFY_TLS = os.getenv("MIKROTIK_VERIFY_TLS", "false").lower() == "true"
+
+MAX_ROUTER_WRITES_PER_MINUTE = max(
+    1, min(int(os.getenv("RECONSHIELD_MAX_ROUTER_WRITES_PER_MINUTE", "5")), 30)
+)
+
+#: Admin/server networks that must never be tarpitted. Comma-separated CIDRs
+#: or single addresses, e.g. ``10.10.30.2,10.10.30.10/32``.
+PROTECTED_NETWORKS = tuple(
+    item.strip()
+    for item in os.getenv("RECONSHIELD_PROTECTED_NETWORKS", "").split(",")
+    if item.strip()
+)
+
+#: How often the automatic executor reconciles router state and approved work.
+TARPIT_RECONCILE_SECONDS = max(
+    1, int(os.getenv("RECONSHIELD_TARPIT_RECONCILE_SECONDS", "5"))
+)
+
+#: Address-list used when the policy row is missing (fresh database).
+DEFAULT_ADDRESS_LIST = "reconshield-tarpit-active"
+
 
 def connect_database(url: str, connect_timeout: int = 5):
     """Open a PyMySQL connection from a mysql:// or mariadb:// URL."""

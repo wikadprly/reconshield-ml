@@ -170,9 +170,17 @@ python -m pipeline.simulate_netflow       # uji lokal tanpa lab (kirim paket v5 
 
 - `DATABASE_URL` diambil dari env atau `.env` — boleh persis salinan dari
   `reconshield-web/.env`; koneksi MariaDB/MySQL dibuka oleh `config.connect_database`.
-- Insiden ditulis dengan `action=Pending` / `status=Review` — **bukan** `TARPIT`: keputusan
-  desain A20 sudah final (**Desain A**, 27 Okt 2026 — `docs/keputusan-a20-tarpit.md`), jadi
-  eksekusi mitigasi (A4) tinggal diimplementasikan, bukan lagi menunggu keputusan.
+- Insiden reconnaissance ditulis dengan `action=Pending` / `status=Review`. Eksekutor
+  otomatis **A2** lalu berjalan di `pipeline/responder.py`: guard → klaim DB `Pending`
+  → tulis RouterOS REST → verifikasi → aktif. Web tetap pemilik aksi manual/approval.
+  Tulis router hanya aktif bila `RECONSHIELD_ENABLE_ROUTER_WRITES="true"`; tanpa itu
+  hasilnya `skipped` yang jujur, bukan klaim sukses. `RECONSHIELD_PROTECTED_NETWORKS`
+  mencegah admin/server ikut ditarpit.
+- Env A2 yang dipakai responder (lihat `.env.example`):
+  `RECONSHIELD_ENABLE_ROUTER_WRITES`, `MIKROTIK_API_URL`, `MIKROTIK_USERNAME`,
+  `MIKROTIK_PASSWORD`, `MIKROTIK_VERIFY_TLS`,
+  `RECONSHIELD_MAX_ROUTER_WRITES_PER_MINUTE`, `RECONSHIELD_PROTECTED_NETWORKS`,
+  `RECONSHIELD_TARPIT_RECONCILE_SECONDS`.
 - Anti banjir: de-duplikasi per IP sumber (`--dedup-seconds`, default 60) dan port noise
   (2055/514/8291) dilewati — konsisten dengan `build_dataset.py`.
 - Log keluaran memuat latensi inference (rata-rata/p95/max) saat proses dihentikan.
@@ -236,5 +244,6 @@ with its `source` so the UI is honest about where numbers come from.
 - Keep the `ModelMetrics` JSON shape in `api/server.py` in sync with
   `reconshield-web/src/types/security.ts`. If you add a metric field, update
   **both** files (the web only reads fields it knows about).
-- The web app is currently in a **read-only phase**; inference results are
-  displayed but the write path to MikroTik is intentionally disabled.
+- Automatic tarpit execution is implemented in `pipeline/responder.py` (A2) but
+  **disabled by default**. Enable it only for lab tests with
+  `RECONSHIELD_ENABLE_ROUTER_WRITES="true"`; web manual writes obey the same gate.
